@@ -520,23 +520,25 @@ async function callGemini(
 // AUTOMATIC CAPTION GENERATOR
 // ============================================================
 
-async function generateCaptionAndHashtags(
-  product,
-  topic
-) {
-  const productName =
-    getProductName(product) ||
-    "Featured fashion product";
 
-  const brand =
-    product.brand ||
-    "an Indian fashion brand";
+async function generateCaptionAndHashtags(product, topic) {
+  const productName =
+    getProductName(product) || "Featured fashion product";
+
+  const brand = product.brand || "an Indian fashion brand";
 
   const price =
-    product.price !== undefined &&
-    product.price !== null
-      ? `â‚¹${product.price}`
+    product.price !== undefined && product.price !== null
+      ? `₹${product.price}`
       : "check the product page for price";
+
+  // Get the original product URL
+  const productUrl =
+    product.url ||
+    product.productUrl ||
+    product.product_url ||
+    product.onlineStoreUrl ||
+    "";
 
   const prompt = `You are writing an Instagram caption for S-Brand, a platform that compares prices and stock across 17+ Indian D2C fashion brands.
 
@@ -546,7 +548,7 @@ Trend angle: ${topic}
 Write:
 1. A short, punchy Instagram caption (2-3 sentences maximum), casual Gen-Z-friendly Indian English.
 2. A call to action inviting people to check "link in bio" to compare.
-3. 15-18 relevant hashtags mixing broad, niche, #sbrand, and India-specific tags.
+3. Exactly 5 relevant hashtags for this specific product, mixing broad, niche, #SBrand, and India-specific tags.
 
 Return ONLY valid JSON.
 Do not use markdown fences or add an explanation.
@@ -555,13 +557,10 @@ Use exactly this structure:
 {
   "caption": "your caption",
   "cta": "your call to action",
-  "hashtags": ["#tag1", "#tag2", "#tag3"]
+  "hashtags": ["#tag1", "#tag2", "#tag3", "#tag4", "#tag5"]
 }`;
 
-  const rawText = await callGemini(
-    prompt,
-    1200
-  );
+  const rawText = await callGemini(prompt, 1200);
 
   try {
     let cleaned = rawText
@@ -574,15 +573,8 @@ Use exactly this structure:
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
 
-    if (
-      start !== -1 &&
-      end !== -1 &&
-      end > start
-    ) {
-      cleaned = cleaned.slice(
-        start,
-        end + 1
-      );
+    if (start !== -1 && end !== -1 && end > start) {
+      cleaned = cleaned.slice(start, end + 1);
     }
 
     const parsed = JSON.parse(cleaned);
@@ -592,24 +584,53 @@ Use exactly this structure:
       typeof parsed.cta !== "string" ||
       !Array.isArray(parsed.hashtags)
     ) {
-      throw new Error(
-        "Gemini returned incomplete caption JSON."
-      );
+      throw new Error("Gemini returned incomplete caption JSON.");
+    }
+
+    // Normalize and deduplicate hashtags
+    const hashtags = [
+      ...new Set(
+        parsed.hashtags
+          .map(tag => String(tag).trim())
+          .filter(Boolean)
+          .map(tag => {
+            const normalized = tag.replace(/^#+/, "");
+            return normalized ? `#${normalized}` : "";
+          })
+          .filter(Boolean)
+          .map(tag => tag.toLowerCase())
+      )
+    ].slice(0, 5);
+
+    // Fill missing hashtags so there are exactly 5
+    const fallbackHashtags = [
+      "#SBrand",
+      "#IndianFashion",
+      "#FashionStyle",
+      "#ShopOnline",
+      "#TrendingStyle"
+    ];
+
+    for (const tag of fallbackHashtags) {
+      if (hashtags.length >= 5) break;
+
+      if (!hashtags.includes(tag.toLowerCase())) {
+        hashtags.push(tag.toLowerCase());
+      }
     }
 
     return {
-      caption: parsed.caption.trim(),
+      caption: [
+        parsed.caption.trim(),
+        parsed.cta.trim(),
+        productUrl
+          ? `🛍️ Shop this product: ${productUrl}`
+          : ""
+      ].filter(Boolean).join("\n\n"),
+
       cta: parsed.cta.trim(),
-      hashtags: parsed.hashtags
-        .map((tag) =>
-          String(tag).trim()
-        )
-        .filter(Boolean)
-        .map((tag) =>
-          tag.startsWith("#")
-            ? tag
-            : `#${tag}`
-        ),
+
+      hashtags
     };
   } catch (error) {
     console.error(
@@ -617,16 +638,14 @@ Use exactly this structure:
       error.message
     );
 
-    console.error(
-      "[Gemini] Raw response:",
-      rawText
-    );
+    console.error("[Gemini] Raw response:", rawText);
 
     throw new Error(
       "Could not parse Gemini caption response as JSON."
     );
   }
 }
+
 
 // ============================================================
 // FIND FEATURED PRODUCT â€” MONGODB DUPLICATE CHECK
@@ -866,21 +885,61 @@ async function generateWeeklyPost(useAiImage = false) {
     }
   }
 
-  const hashtags = (
+  
+  const productUrl = getProductUrl(product) || null;
+
+  const fallbackHashtags = [
+    "#SBrand",
+    "#IndianFashion",
+    "#FashionStyle",
+    "#ShopOnline",
+    "#TrendingStyle",
+  ];
+
+  const generatedHashtags = (
     Array.isArray(content.hashtags)
       ? content.hashtags
       : []
   )
-    .map(
-      (tag) =>
-        `#${String(tag).replace(/^#+/, "")}`
-    )
-    .join(" ");
+    .map((tag) => {
+      const cleanTag = String(tag)
+        .trim()
+        .replace(/^#+/, "")
+        .replace(/[^\p{L}\p{N}_]/gu, "");
+
+      return cleanTag ? `#${cleanTag}` : "";
+    })
+    .filter(Boolean);
+
+  const hashtags = [
+    ...new Map(
+      generatedHashtags.map((tag) => [
+        tag.toLowerCase(),
+        tag,
+      ])
+    ).values(),
+  ].slice(0, 5);
+
+  for (const tag of fallbackHashtags) {
+    if (hashtags.length >= 5) break;
+
+    if (
+      !hashtags.some(
+        (existing) =>
+          existing.toLowerCase() === tag.toLowerCase()
+      )
+    ) {
+      hashtags.push(tag);
+    }
+  }
 
   const fullCaptionText = [
     content.caption,
     content.cta,
-    hashtags,
+    productUrl
+      ? `🛍️ Shop this product: ${productUrl}`
+      : "",
+    hashtags.join(" "),
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -897,18 +956,19 @@ async function generateWeeklyPost(useAiImage = false) {
     productName: getProductName(product),
     brand: product.brand || null,
     price: product.price ?? null,
-    productUrl: getProductUrl(product) || null,
+    productUrl,
 
     topic,
     product,
 
     caption: content.caption,
     cta: content.cta,
-    hashtags: content.hashtags,
+    hashtags,
 
     fullCaptionText,
   };
 }
+
 
 
 // MANUAL DASHBOARD AI CONTENT
