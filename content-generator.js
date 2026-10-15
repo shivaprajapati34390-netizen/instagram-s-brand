@@ -1,4 +1,4 @@
-﻿const fs = require("fs");
+const fs = require("fs");
 const path = require("path");
 
 require("dotenv").config();
@@ -935,9 +935,14 @@ async function generateWeeklyPost(useAiImage = false) {
 
   const fullCaptionText = [
     content.caption,
-    content.cta,
-    productUrl
-      ? `🛍️ Shop this product: ${productUrl}`
+    content.cta &&
+    !content.caption.includes(content.cta)
+      ? content.cta
+      : "",
+    productUrl &&
+    !content.caption.includes(productUrl) &&
+    !(content.cta || "").includes(productUrl)
+      ? `Shop this product: ${productUrl}`
       : "",
     hashtags.join(" "),
   ]
