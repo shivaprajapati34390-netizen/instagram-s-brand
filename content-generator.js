@@ -996,7 +996,7 @@ ${
 
 Write a ready-to-post Instagram caption (2-4 sentences), a line inviting people to compare on S-Brand (link in bio), then 15-18 hashtags (broad, niche, #sbrand, and India-specific).
 
-Respond with ONLY the final caption text, fully formatted and ready to paste into Instagram. No JSON and no explanation.`;
+Respond with ONLY the final caption text and also the real URL clickable link  , fully formatted and ready to paste into Instagram. No JSON and no explanation.`;
 
   return callGemini(prompt, 500);
 }
