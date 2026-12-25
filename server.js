@@ -20,12 +20,21 @@ const { publishPost, isConfigured } = require("./instagram");
 const { startScheduler, runAutomationCycle, loadLog, getNextPostTime, POSTING_TIMES } = require("./scheduler");
 const { addScheduledPost, getUpcoming, startScheduledPostsChecker } = require("./scheduled-posts");
 const { getPostedProducts } = require("./database");
+const { verifyInstagramWebhook, receiveInstagramWebhook } = require("./meta-webhook");
 
 const app = express();
 const PORT = process.env.PORT || 4000;
 const GENERATED_DIR = path.join(__dirname, "public", "generated");
 
-app.use(express.json());
+app.use(express.json({
+  verify(req, res, buf) {
+    req.rawBody = Buffer.from(buf);
+  }
+}));
+
+// Instagram webhook verification and event receiver.
+app.get("/webhooks/instagram", verifyInstagramWebhook);
+app.post("/webhooks/instagram", receiveInstagramWebhook);
 app.use("/generated", express.static(GENERATED_DIR));
 app.use(express.static(path.join(__dirname, "public")));
 

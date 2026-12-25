@@ -105,3 +105,133 @@ module.exports = {
   getPostedProducts,
   savePostedProductsToDb
 };
+
+// ==========================================
+// INSTAGRAM COMMENT-TO-DM DATABASE FUNCTIONS
+// ==========================================
+
+let instagramPostLinksCollection;
+let processedCommentsCollection;
+
+async function getInstagramPostLinksCollection() {
+  await connectDatabase();
+
+  if (!instagramPostLinksCollection) {
+    instagramPostLinksCollection =
+      client.db(DATABASE_NAME).collection("instagramPostLinks");
+
+    await instagramPostLinksCollection.createIndex(
+      { mediaId: 1 },
+      { unique: true }
+    );
+  }
+
+  return instagramPostLinksCollection;
+}
+
+async function saveInstagramPostLink({
+  mediaId,
+  productUrl,
+  productName,
+  brand
+}) {
+  if (!mediaId || !productUrl) {
+    throw new Error("Missing Instagram media ID or product URL.");
+  }
+
+  const url = new URL(productUrl);
+
+  if (url.protocol !== "https:") {
+    throw new Error("Product URL must use HTTPS.");
+  }
+
+  const links = await getInstagramPostLinksCollection();
+
+  await links.updateOne(
+    { mediaId: String(mediaId) },
+    {
+      $set: {
+        productUrl: url.toString(),
+        productName: productName || null,
+        brand: brand || null,
+        updatedAt: new Date()
+      },
+      $setOnInsert: {
+        mediaId: String(mediaId),
+        createdAt: new Date()
+      }
+    },
+    { upsert: true }
+  );
+}
+
+async function getInstagramPostLink(mediaId) {
+  if (!mediaId) return null;
+
+  const links = await getInstagramPostLinksCollection();
+
+  return links.findOne({
+    mediaId: String(mediaId)
+  });
+}
+
+async function getProcessedCommentsCollection() {
+  await connectDatabase();
+
+  if (!processedCommentsCollection) {
+    processedCommentsCollection =
+      client.db(DATABASE_NAME).collection("processedInstagramComments");
+
+    await processedCommentsCollection.createIndex(
+      { commentId: 1 },
+      { unique: true }
+    );
+  }
+
+  return processedCommentsCollection;
+}
+
+async function claimInstagramComment(commentId, mediaId) {
+  if (!commentId) return false;
+
+  const comments = await getProcessedCommentsCollection();
+
+  try {
+    await comments.insertOne({
+      commentId: String(commentId),
+      mediaId: mediaId ? String(mediaId) : null,
+      status: "processing",
+      receivedAt: new Date()
+    });
+
+    return true;
+  } catch (error) {
+    if (error.code === 11000) return false;
+    throw error;
+  }
+}
+
+async function updateInstagramCommentStatus(
+  commentId,
+  status,
+  details = {}
+) {
+  const comments = await getProcessedCommentsCollection();
+
+  await comments.updateOne(
+    { commentId: String(commentId) },
+    {
+      $set: {
+        ...details,
+        status,
+        updatedAt: new Date()
+      }
+    }
+  );
+}
+
+// Extend existing exports without replacing them.
+module.exports.saveInstagramPostLink = saveInstagramPostLink;
+module.exports.getInstagramPostLink = getInstagramPostLink;
+module.exports.claimInstagramComment = claimInstagramComment;
+module.exports.updateInstagramCommentStatus = updateInstagramCommentStatus;

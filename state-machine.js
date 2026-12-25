@@ -23,6 +23,8 @@ const {
   isConfigured,
 } = require("./instagram");
 
+const { saveInstagramPostLink } = require('./database');
+
 // ============================================================
 // STATES
 // ============================================================
@@ -325,6 +327,34 @@ async function runStateMachine({
     }
 
     // ========================================================
+    // ========================================================
+    // SAVE INSTAGRAM POST -> PRODUCT URL
+    // Best effort: Instagram publishing already succeeded.
+    // ========================================================
+
+    try {
+      if (publishResult?.postId && post?.productUrl) {
+        await saveInstagramPostLink({
+          mediaId: publishResult.postId,
+          productUrl: post.productUrl,
+          productName: post.productName || null,
+          brand: post.brand || null,
+        });
+
+        console.log(
+          `[Instagram] Product URL mapped to post ${publishResult.postId}`
+        );
+      } else {
+        console.warn(
+          "[Instagram] Product mapping skipped: missing post ID or product URL."
+        );
+      }
+    } catch (mappingError) {
+      console.error(
+        "[Instagram] Post published, but product mapping failed:",
+        mappingError.message
+      );
+    }
     // MARK PRODUCT AS POSTED
     // Only after publishPost returns a non-failure result.
     // ========================================================
